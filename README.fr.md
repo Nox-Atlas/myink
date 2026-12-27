@@ -6,6 +6,10 @@
 
 Une appli de prise de notes pour tablettes Android avec stylet : encre sensible à la pression, annotation de PDF, formulaires, tâches. Sans publicité, sans compte obligatoire, et les carnets restent sur la tablette.
 
+| | |
+|---|---|
+| ![Éditeur, thème clair](docs/screenshots/editeur-clair.png) | ![Éditeur, thème sombre](docs/screenshots/editeur-sombre.png) |
+
 ## Fonctions
 
 - **Stylos** : sept types, stylos favoris, sensibilité à la pression réglable, grain du crayon.
@@ -18,7 +22,9 @@ Une appli de prise de notes pour tablettes Android avec stylet : encre sensible 
 
 Android 10 ou plus récent, tablette ARM.
 
-Aucun APK n'est encore publié : pour l'instant, il faut compiler l'appli depuis les sources (voir plus bas).
+- **Avec F-Droid** (propose les mises à jour automatiquement) : ajoute ce dépôt, partagé avec Séance et Nexora :
+  `https://zbenali.github.io/seance/fdroid/repo?fingerprint=9A15E0437E1156695D478CC96E68B553828CAB6632FB873A2C129A531F002107`
+- **Manuellement** : télécharge l'APK de la [dernière version](https://github.com/zbenali/myink/releases/latest).
 
 Installe toujours par-dessus la version actuelle : désinstaller efface les notes de la tablette.
 

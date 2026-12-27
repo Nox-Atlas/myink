@@ -6,6 +6,10 @@
 
 A note-taking app for Android tablets with a stylus: pressure-sensitive ink, PDF markup, forms, tasks. No ads, no account required, and your notebooks stay on the tablet. The interface is in French only for now.
 
+| | |
+|---|---|
+| ![Editor, light theme](docs/screenshots/editeur-clair.png) | ![Editor, dark theme](docs/screenshots/editeur-sombre.png) |
+
 ## Features
 
 - **Pens**: seven types, favourite pens, adjustable pressure sensitivity, pencil grain.
@@ -18,7 +22,9 @@ A note-taking app for Android tablets with a stylus: pressure-sensitive ink, PDF
 
 Android 10 or later, ARM tablet.
 
-No APK is published yet: for now, build it from source (see [Build](#build)).
+- **With F-Droid** (offers updates automatically): add this repository, shared with Séance and Nexora:
+  `https://zbenali.github.io/seance/fdroid/repo?fingerprint=9A15E0437E1156695D478CC96E68B553828CAB6632FB873A2C129A531F002107`
+- **Manually**: download the APK from the [latest release](https://github.com/zbenali/myink/releases/latest).
 
 Always install over the current version: uninstalling deletes the notes on the tablet.
 

@@ -1,0 +1,28 @@
+name: Attach APK to release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  attach:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TAG: ${{ github.event.release.tag_name }}
+      GH_TOKEN: ${{ github.token }}
+      CERT: 0f30ec66cb0b8b741c8f57c6c03949b83266e1e40c5ca93189a3a84f2204be1a
+    steps:
+      - name: Download the signed APK, check its certificate, attach it
+        run: |
+          set -euo pipefail
+          apk="MyInk-${TAG#v}.apk"
+          curl -fsSL --retry 5 --retry-delay 20 --retry-all-errors -o "$apk" "https://zbenali.github.io/seance/fdroid/repo/$apk"
+          signer=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          "$signer" verify --print-certs "$apk" | tee certs.txt
+          grep -q "certificate SHA-256 digest: $CERT" certs.txt
+          sha256sum "$apk"
+          gh release upload "$TAG" "$apk" --repo "$GITHUB_REPOSITORY"
