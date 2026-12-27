@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MyInk privacy policy</title>
+<link rel="icon" href="icon.svg">
+<style>body{font-family:system-ui,sans-serif;max-width:760px;margin:0 auto;padding:24px;line-height:1.6;color:#1d1d1f}img{max-width:100%}a{color:#0b57d0}footer{margin-top:48px;border-top:1px solid #ddd;padding-top:12px}</style>
+</head>
+<body>
+<p><a href="./">MyInk</a></p>
+<h1>MyInk privacy policy</h1>
+<p>Last updated: 27 December 2026</p>
+<p><a href="privacy-fr.html">Français</a></p>
+<p>MyInk is a note-taking app for Android tablets. Its developer runs no server and receives no
+data from the app. It has no ads, and no analytics, tracking or crash reporting of its own.</p>
+<h2>Your notes</h2>
+<p>Notes, tasks, imported PDFs, pictures and settings are stored in the app's private storage on your
+device. They leave it only in these cases:</p>
+<ul>
+<li><strong>You export, share or copy something.</strong> It goes where you send it.</li>
+<li><strong>You export to Obsidian.</strong> The PDF and a note with the recognised text go to the folder you chose.
+  If another app syncs that folder, that app's policy applies.</li>
+<li><strong>You switch on Google Drive sync</strong> (see below).</li>
+<li><strong>You use cloud AI with your own key</strong> (see below): only what you summarise or explain.</li>
+<li><strong>You open a link</strong> from your notes: the address goes to the browser or mail app that opens it.</li>
+<li><strong>Android's own device backup is on.</strong> Android may then include app data in the backup in your
+  Google account. This is controlled in your device's settings.</li>
+</ul>
+<p>The clipboard panel keeps copies of the last 20 selections you copied in the app (with their
+pictures) in the same private storage, on this device only; they are never synced. MyInk reads
+Android's clipboard only when you tap Paste after pressing and holding the page.</p>
+<p>Your settings, including colour palettes you edit, stay on this device too; they are not part of
+Google Drive sync.</p>
+<h2>Google Drive sync (optional, off by default)</h2>
+<p>Nothing is sent to Google by MyInk unless you connect Drive in Settings.</p>
+<ul>
+<li>MyInk asks only for the <code>drive.file</code> permission: it can see and change only the files it
+  created itself, not the rest of your Drive.</li>
+<li>It stores your notebooks, your to-do list, the key terms you hid in the graph, the notebooks' imported files and a PDF copy of each in an "MyInk" folder in
+  <strong>your own</strong> Drive, and reads them back to sync your devices.</li>
+<li>On the device it remembers the connected account's email address and which files are synced.</li>
+<li>Data goes directly between your device and Google. The developer cannot see it, and it is not
+  shared with or sold to anyone, or used for advertising or training.</li>
+</ul>
+<p>Settings → Google Drive → Disconnect withdraws access and forgets the account. Your notes stay on
+the device and in your Drive; delete the "MyInk" folder there to remove the Drive copies.</p>
+<p>MyInk's use of information received from Google APIs follows the
+<a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>,
+including its Limited Use requirements.</p>
+<h2>Handwriting recognition (optional, off by default)</h2>
+<p>If you switch on <strong>Handwriting recognition and search</strong> in Settings, MyInk uses Google's ML Kit
+to read your handwriting and the text on imported PDF pages. This happens on your device: your
+writing, pages and the recognised text are not sent to Google or to the developer. The search index
+stays on the device and is not part of Drive sync. The key terms in the Graph page and the Related
+notes panel are found on the device from that index.</p>
+<p>While it is on:</p>
+<ul>
+<li>The recognition models are downloaded from Google (the language you choose, and, for PDF text, a
+  model delivered by Google Play services).</li>
+<li>ML Kit sends Google usage and diagnostic data about itself, such as device and app information,
+  identifiers, performance figures, settings and error codes, and may contact Google for fixes and
+  model updates. See <a href="https://developers.google.com/ml-kit/android-data-disclosure">Google's ML Kit data disclosure</a>.</li>
+</ul>
+<p>Typed text boxes can be searched without switching this on, and nothing is sent anywhere for that.</p>
+<h2>AI models (optional, downloaded on request)</h2>
+<p>Settings → AI lets you download language models for summaries and explanations, or import
+your own model file. Nothing is downloaded until you tap <strong>Download</strong>. If you tap <strong>Find more models
+on Hugging Face</strong> (or refresh that list), MyInk asks Hugging Face for its current list of free
+on-device models; the list is kept on your device until you refresh it. Models and the list come from
+Hugging Face (huggingface.co) without an account; Hugging Face sees what any web request shows, such
+as your IP address, under <a href="https://huggingface.co/privacy">Hugging Face's privacy policy</a>. No notes or
+account details are sent. The models run on your device; they are never synced to Google Drive and are left
+out of Android's backup. A download shows a notification while it runs.</p>
+<h2>AI summaries and explanations (on the device by default)</h2>
+<p>When you tap <strong>Summarize</strong> or <strong>Explain</strong>, MyInk gives the text of the chosen notes (typed text,
+recognised handwriting and PDF text; for Explain, the selected text and the rest of its page) to the
+AI model on your device, and for a single page also a picture of that page if the model can read
+pictures. The answer is written there, offline: neither your notes nor the answer
+are sent to the developer, Google, Hugging Face or any AI service. It is added to a notebook only
+where you choose (a new page or a text box), and then syncs like the rest of that notebook if Drive
+sync is on.</p>
+<h2>Cloud AI with your own API key (optional, off by default)</h2>
+<p>In Settings → AI models you can add your own API key for <strong>Claude</strong> (Anthropic) or <strong>Gemini</strong>
+(Google). Keys are stored encrypted on your device with the Android Keystore; they are never synced
+to Google Drive, are left out of Android's backup, and are sent only to the company that issued
+them. When you save a key, MyInk checks it by asking that company for the list of models the key
+can use.</p>
+<p>Your notes are sent only when you choose <strong>Claude</strong> or <strong>Gemini</strong> under "Use" in the AI panel and
+tap Summarize or Explain (MyInk asks you once per service first). Then the text of what you
+summarise or explain, and, only if you switch on "Send a picture of the page too", a picture of that
+page, go straight from your device to that company with your key. They are handled under that
+company's terms and privacy policy (<a href="https://www.anthropic.com/legal/privacy">Anthropic</a>,
+<a href="https://policies.google.com/privacy">Google</a>) and billed to your account there. The developer
+receives nothing. Choose "This tablet" to keep everything on the device.</p>
+<h2>Todoist sync (optional, off by default)</h2>
+<p>Nothing is sent to Todoist unless you paste your own Todoist API token in Settings → To-do.</p>
+<ul>
+<li>The token is checked with Todoist and then stored encrypted on the device (with a key kept in the
+  Android Keystore). It is never synced to Google Drive and is left out of Android's backup.</li>
+<li>Your to-do list is then synced with the Todoist project you choose: task titles, notes, due dates
+  and times, repeats, done state, subtasks and the names of your lists (as sections). Tasks linked to
+  a notebook get a line naming the notebook and page. MyInk reads that project's tasks, your
+  projects' names and your Todoist account name to show them in Settings.</li>
+<li>When you connect, you choose whether your existing tasks are copied to Todoist.</li>
+<li>Data goes directly between your device and Todoist (api.todoist.com) under
+  <a href="https://www.todoist.com/privacy">Todoist's privacy policy</a>. The developer receives nothing.</li>
+</ul>
+<p>Settings → To-do → Disconnect deletes the token from the device and stops syncing. Your tasks stay in
+MyInk and in Todoist.</p>
+<h2>Focus sound downloads (on request)</h2>
+<p>When you tap a nature sound (rain, café…) or <strong>Download all</strong> in the focus timer's Sound library,
+MyInk downloads that sound (1–2 MB each) from the GitHub releases of the original project, Openink. No notes or account
+details are sent; GitHub sees what any web request shows, such as your IP address, under
+<a href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement">GitHub's privacy statement</a>.
+Audio files you add as your own sounds are copied into MyInk's storage on the device; they are
+never uploaded or synced.</p>
+<h2>Permissions</h2>
+<p>Internet and network state (Drive sync, Todoist sync, model and focus sound downloads, and cloud AI with your own key), and the background-work permissions Android's
+WorkManager needs to run those syncs and model downloads (wake lock, start after reboot, foreground service), showing notifications (the progress of a model download, and reminders for tasks with a due date; Android asks you first, when you set the first due date; and the focus timer's countdown and end alert, asked when you first start the timer), and exact alarms (so a task reminder or the end of a focus timer phase comes on time; set again after a restart; for the timer, Android may ask you to allow "Alarms &amp; reminders"). Focus sounds are generated on the device or played from files on it; while a timer with a sound runs, a media-playback foreground service (no permission prompt) keeps the sound going with the screen off. Focus timer settings, the sound mix, downloaded sounds, your own sound files and session counts stay on the device and are not synced. Pictures,
+PDFs and your own sound files are chosen through Android's pickers, so MyInk asks for no storage permission.</p>
+<h2>Removing your data</h2>
+<p>Uninstalling MyInk deletes everything it stored on the device.</p>
+<h2>Contact</h2>
+<p>Questions: open an issue at https://github.com/nox-atlas/myink/issues</p>
+</body>
+</html>

@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Confidentialité de MyInk</title>
+<link rel="icon" href="icon.svg">
+<style>body{font-family:system-ui,sans-serif;max-width:760px;margin:0 auto;padding:24px;line-height:1.6;color:#1d1d1f}img{max-width:100%}a{color:#0b57d0}footer{margin-top:48px;border-top:1px solid #ddd;padding-top:12px}</style>
+</head>
+<body>
+<p><a href="./">MyInk</a></p>
+<h1>Confidentialité de MyInk</h1>
+<p>Mise à jour : 27 décembre 2026</p>
+<p><a href="privacy.html">English</a></p>
+<p>MyInk est une appli de prise de notes pour tablettes Android. Son développeur n'a aucun serveur et ne reçoit aucune donnée de l'appli. Elle ne contient ni publicité, ni statistiques, ni traçage, ni rapport de plantage qui lui soit propre.</p>
+<h2>Tes notes</h2>
+<p>Les notes, tâches, PDF importés, images et réglages sont dans le stockage privé de l'appli. Ils n'en sortent que dans ces cas :</p>
+<ul>
+<li><strong>Tu exportes, partages ou copies.</strong> Le contenu va là où tu l'envoies.</li>
+<li><strong>Tu exportes vers Obsidian.</strong> Le PDF et une note avec le texte reconnu vont dans le dossier choisi. Si une autre appli synchronise ce dossier, sa politique s'applique.</li>
+<li><strong>Tu actives Google Drive ou Todoist</strong>, ou tu utilises l'IA en ligne avec ta propre clé (voir plus bas).</li>
+<li><strong>Tu ouvres un lien</strong> : l'adresse va au navigateur ou à l'appli de courrier.</li>
+<li><strong>La sauvegarde Android est active</strong> : Android peut inclure des données de l'appli dans ton compte Google. Cela se règle dans les paramètres de l'appareil.</li>
+</ul>
+<p>Le presse-papiers de l'appli garde tes 20 dernières copies, sur cet appareil seulement.</p>
+<h2>Google Drive (facultatif, désactivé par défaut)</h2>
+<ul>
+<li>MyInk demande seulement l'autorisation <code>drive.file</code> : elle ne voit que les fichiers qu'elle a créés.</li>
+<li>Elle enregistre les carnets, leurs fichiers importés, une copie PDF, la liste de tâches et les termes masqués du graphe dans un dossier « MyInk » de <strong>ton</strong> Drive, et les relit pour synchroniser tes appareils.</li>
+<li>L'appareil retient l'adresse du compte connecté et la liste des fichiers synchronisés.</li>
+<li>Les données circulent directement entre l'appareil et Google. Elles ne sont ni vendues, ni partagées, ni utilisées pour la publicité ou l'entraînement de modèles.</li>
+</ul>
+<p>Réglages → Google Drive → Déconnecter retire l'accès. Les notes restent sur l'appareil et dans ton Drive ; supprime le dossier pour effacer ces copies.</p>
+<p>L'usage des informations reçues des API Google respecte les <a href="https://developers.google.com/terms/api-services-user-data-policy">règles de Google sur les données utilisateur</a>, y compris l'usage limité.</p>
+<h2>Reconnaissance d'écriture (facultatif, désactivé par défaut)</h2>
+<p>Google ML Kit lit l'écriture et les PDF importés sur l'appareil : ni l'écriture, ni les pages, ni le texte reconnu ne sont envoyés. L'index de recherche reste sur l'appareil. Quand la fonction est active, les modèles sont téléchargés depuis Google, et ML Kit envoie à Google des données d'usage et de diagnostic sur lui-même (appareil, appli, identifiants, performances, erreurs) : <a href="https://developers.google.com/ml-kit/android-data-disclosure">détail publié par Google</a>.</p>
+<h2>IA (facultatif)</h2>
+<ul>
+<li><strong>Sur la tablette</strong> : les modèles viennent de Hugging Face quand tu les télécharges ; ce site voit ton adresse IP. Les résumés se font ensuite hors ligne.</li>
+<li><strong>Avec ta clé Claude ou Gemini</strong> : la clé est chiffrée sur l'appareil. Seul ce que tu demandes de résumer ou d'expliquer est envoyé, avec une image de la page si tu actives cette option, directement à <a href="https://www.anthropic.com/legal/privacy">Anthropic</a> ou <a href="https://policies.google.com/privacy">Google</a>, selon leurs conditions.</li>
+</ul>
+<h2>Todoist (facultatif)</h2>
+<p>Avec ton propre jeton, chiffré sur l'appareil, les tâches sont synchronisées directement avec Todoist : titres, notes, dates, répétitions, état, sous-tâches, noms des listes, et nom du carnet et de la page liés. Voir la <a href="https://www.todoist.com/privacy">politique de Todoist</a>. Déconnecter supprime le jeton.</p>
+<h2>Sons de concentration</h2>
+<p>Les sons de nature sont téléchargés à ta demande depuis les versions GitHub du projet d'origine, Openink ; GitHub voit ton adresse IP. Les sons que tu ajoutes restent sur l'appareil.</p>
+<h2>Autorisations</h2>
+<p>Internet et état du réseau (fonctions ci-dessus), notifications (téléchargements, rappels, minuteur), alarmes exactes (rappels à l'heure), démarrage et travail en arrière-plan (synchronisation, rappels, téléchargements, sons). Aucune autorisation d'accès au stockage : les fichiers sont choisis avec le sélecteur d'Android.</p>
+<h2>Effacer tes données</h2>
+<p>Désinstaller MyInk efface tout ce qui est sur l'appareil.</p>
+<h2>Contact</h2>
+<p><a href="https://github.com/nox-atlas/myink/issues">https://github.com/nox-atlas/myink/issues</a></p>
+</body>
+</html>
