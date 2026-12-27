@@ -1,0 +1,13 @@
+MyInk is a note-taking app for Android tablets with a stylus. Your notebooks stay on the tablet. The interface is in French only for now.
+
+* Seven pens, favourite pens and adjustable pressure sensitivity
+* Notebooks with pages or an infinite canvas, shapes, tables, sticky notes, ruler, lasso
+* PDF markup; export to PDF, PNG and an Obsidian folder
+* Form pages, tasks with reminders, focus timer
+* Handwriting recognition and search (optional)
+* AI summaries on the tablet or with your own Claude or Gemini key (optional)
+* Sync with your own Google Drive (optional)
+
+No ads, no account required. MyInk is based on Openink by Parth Kinkar, under the GPL-3.0 licence.
+
+Android 10 or later, ARM tablet. Handwriting recognition and Drive use Google components.

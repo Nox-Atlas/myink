@@ -1,0 +1,13 @@
+MyInk est une appli de prise de notes pour tablettes Android avec stylet. Les carnets restent sur la tablette.
+
+* Sept stylos, stylos favoris et sensibilité à la pression réglable
+* Carnets en pages ou canevas infini, formes, tableaux, notes adhésives, règle, lasso
+* Annotation de PDF ; export PDF, PNG et vers un dossier Obsidian
+* Pages formulaires, tâches avec rappels, minuteur de concentration
+* Reconnaissance d'écriture et recherche dans l'écriture manuscrite (facultatif)
+* Résumés par IA sur la tablette ou avec ta propre clé Claude ou Gemini (facultatif)
+* Synchronisation avec ton propre Google Drive (facultatif)
+
+Sans publicité, sans compte obligatoire. MyInk est basée sur Openink de Parth Kinkar, sous licence GPL-3.0.
+
+Android 10 ou plus récent, tablette ARM. La reconnaissance d'écriture et Drive utilisent des composants Google.

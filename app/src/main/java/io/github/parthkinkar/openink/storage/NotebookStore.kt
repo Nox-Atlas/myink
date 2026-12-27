@@ -1,0 +1,387 @@
+package io.github.parthkinkar.openink.storage
+
+import android.graphics.Bitmap
+import android.graphics.ImageDecoder
+import android.graphics.pdf.PdfRenderer
+import android.os.ParcelFileDescriptor
+import io.github.parthkinkar.openink.model.Element
+import io.github.parthkinkar.openink.canvas.Brushes
+import io.github.parthkinkar.openink.model.NotebookKind
+import io.github.parthkinkar.openink.model.Page
+import io.github.parthkinkar.openink.model.PageStyle
+import io.github.parthkinkar.openink.model.PageTemplate
+import io.github.parthkinkar.openink.model.PdfBackground
+import io.github.parthkinkar.openink.model.PaperSize
+import io.github.parthkinkar.openink.model.newId
+import androidx.ink.brush.Brush
+import androidx.ink.storage.decode
+import androidx.ink.storage.encode
+import androidx.ink.strokes.Stroke
+import androidx.ink.strokes.StrokeInputBatch
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.io.File
+import java.io.InputStream
+import java.io.OutputStream
+
+/**
+ * Notebook contents on disk. Each notebook is a folder:
+ *
+ * ```
+ * notebooks/<id>/notebook.json       kind, background template, page order + template of each page
+ * notebooks/<id>/pages/<pageId>.ink    the strokes of one page          (page notebooks)
+ * notebooks/<id>/tiles/<tx>_<ty>.ink   the strokes of one canvas tile   (infinite canvas)
+ * notebooks/<id>/pages/<pageId>.objects.json, tiles/<key>.objects.json   pictures, text, shapes…
+ * notebooks/<id>/assets/<file>        files objects use (pictures, PDFs)
+ * notebooks/<id>/thumb.png           cover image for the library
+ * ```
+ *
+ * Pages and tiles are separate files so an edit only rewrites the part that changed. Every function here
+ * does disk I/O: call it on [DiskDispatcher], never on the main thread.
+ */
+class NotebookStore(root: File) {
+
+    private val notebooksDir = File(root, "notebooks")
+
+    private fun dir(id: String) = File(notebooksDir, id)
+    /** The folder holding all of a notebook's files (for Drive sync). */
+    fun notebookDir(id: String) = dir(id)
+    private fun docFile(id: String) = File(dir(id), "notebook.json")
+    private fun pageFile(id: String, pageId: String) = File(dir(id), "pages/$pageId.ink")
+    fun thumbnailFile(id: String) = File(dir(id), "thumb.png")
+
+    /**
+     * Contents of notebook.json. [style] is the infinite canvas's look (and the default for new
+     * pages); each page has its own style. [pages] is empty for an infinite canvas.
+     */
+    data class Info(val kind: NotebookKind, val style: PageStyle, val pages: List<Page>)
+
+    /** A new, empty notebook with the look [style] (a canvas ignores its size). */
+    fun createNotebook(id: String, kind: NotebookKind, style: PageStyle) {
+        val pages = if (kind == NotebookKind.PAGES) listOf(Page(newId(), style)) else emptyList()
+        writeInfo(id, Info(kind, style, pages))
+    }
+
+    fun readInfo(id: String): Info {
+        val file = docFile(id)
+        if (!file.exists()) return Info(NotebookKind.PAGES, PageStyle(), emptyList())
+        val json = JSONObject(file.readText())
+        return Info(
+            kind = NotebookKind.entries.firstOrNull { it.name == json.optString("kind") } ?: NotebookKind.PAGES,
+            style = PageStyleJson.read(json.optJSONObject("style") ?: json),
+            pages = json.optJSONArray("pages").objects().map {
+                Page(id = it.getString("id"), style = PageStyleJson.read(it), pdf = it.optJSONObject("pdf")?.let { p ->
+                    PdfBackground(p.getString("asset"), p.getInt("page"))
+                }, bookmarked = it.optBoolean("bookmarked", false))
+            },
+        )
+    }
+
+    /** What [createFromPdfs] made, and which inputs (by index) it had to skip, with the reason. */
+    data class MergedPdfs(val info: Info, val failed: Map<Int, Exception>)
+
+    /**
+     * Fills the new notebook [id] from one or more PDFs, one after another in the order given: each
+     * file is copied into its assets, and each PDF page becomes a page of the same size with that
+     * PDF page as its background. A PDF that can't be read (damaged, or password-protected:
+     * [PdfPasswordException]) is skipped and listed in [MergedPdfs.failed]. If none can be read,
+     * throws [PdfsUnreadableException] (with each file's error) and leaves nothing behind.
+     */
+    fun createFromPdfs(id: String, inputs: List<() -> InputStream>): MergedPdfs {
+        val failed = LinkedHashMap<Int, Exception>()
+        try {
+            val pages = inputs.flatMapIndexed { i, input ->
+                try {
+                    input().use { addPdf(id, it) }
+                } catch (e: Exception) {
+                    failed[i] = e
+                    emptyList()
+                }
+            }
+            if (pages.isEmpty()) throw PdfsUnreadableException(failed)
+            val info = Info(NotebookKind.PAGES, pages.first().style.copy(), pages).also { writeInfo(id, it) }
+            return MergedPdfs(info, failed)
+        } catch (e: Throwable) {
+            dir(id).deleteRecursively()
+            throw e
+        }
+    }
+
+    /** Copies one PDF into the notebook's assets and returns a page for each of its pages. */
+    private fun addPdf(id: String, input: InputStream): List<Page> {
+        val name = "${newId()}.pdf"
+        val file = File(assetsDir(id).apply { mkdirs() }, name)
+        try {
+            file.outputStream().use { input.copyTo(it) }
+            val pages = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
+                val renderer = try {
+                    PdfRenderer(fd)
+                } catch (e: SecurityException) {
+                    throw PdfPasswordException() // PdfRenderer can't open password-protected PDFs
+                }
+                renderer.use { pdf ->
+                    (0 until pdf.pageCount).map { i ->
+                        pdf.openPage(i).use { p ->
+                            Page(newId(), PageStyle(customWidth = p.width.toFloat(), customHeight = p.height.toFloat()), PdfBackground(name, i))
+                        }
+                    }
+                }
+            }
+            require(pages.isNotEmpty()) { "Le PDF n'a aucune page" }
+            return pages
+        } catch (e: Throwable) {
+            file.delete()
+            throw e
+        }
+    }
+
+    /** Saves notebook.json and deletes ink files of pages that are no longer in it. */
+    fun writeInfo(id: String, info: Info) {
+        val json = JSONObject()
+            .put("version", 3)
+            .put("kind", info.kind.name)
+            .put("style", PageStyleJson.write(info.style, JSONObject()))
+            .put("pages", JSONArray(info.pages.map { page ->
+                PageStyleJson.write(page.style, JSONObject().put("id", page.id)).apply {
+                    page.pdf?.let { put("pdf", JSONObject().put("asset", it.asset).put("page", it.pageIndex)) }
+                    if (page.bookmarked) put("bookmarked", true)
+                }
+            }))
+        writeAtomically(docFile(id)) { it.write(json.toString(2).toByteArray()) }
+
+        if (info.kind == NotebookKind.PAGES) {
+            val keep = info.pages.flatMap { listOf("${it.id}.ink", "${it.id}$OBJECTS") }.toSet()
+            File(dir(id), "pages").listFiles()?.forEach { if (it.name !in keep) it.delete() }
+        }
+    }
+
+    // ---- Infinite canvas tiles ---------------------------------------------------------------
+
+    private fun tileFile(id: String, key: String) = File(dir(id), "tiles/$key.ink")
+
+    /** What one page or tile holds. */
+    data class RegionContent(val strokes: List<Stroke>, val elements: List<Element>)
+
+    /** Every tile of a canvas notebook: tile key ("tx_ty") → content, in canvas coordinates. */
+    fun readTiles(id: String): Map<String, RegionContent> {
+        val files = File(dir(id), "tiles").listFiles().orEmpty()
+        val keys = files.mapNotNull { f ->
+            when {
+                f.name.endsWith(".ink") -> f.name.removeSuffix(".ink")
+                f.name.endsWith(OBJECTS) -> f.name.removeSuffix(OBJECTS)
+                else -> null
+            }
+        }.toSet()
+        return keys.associateWith { key ->
+            val ink = tileFile(id, key)
+            RegionContent(
+                strokes = if (ink.exists()) ink.inputStream().buffered().use(StrokeCodec::read) else emptyList(),
+                elements = readElementsFile(File(dir(id), "tiles/$key$OBJECTS")),
+            )
+        }
+    }
+
+    /** Saves one tile; files of a tile with nothing left are deleted. */
+    fun writeTile(id: String, key: String, strokes: List<Stroke>, elements: List<Element>) {
+        val file = tileFile(id, key)
+        if (strokes.isEmpty()) file.delete() else writeAtomically(file) { StrokeCodec.write(strokes, it) }
+        writeElementsFile(File(dir(id), "tiles/$key$OBJECTS"), elements)
+    }
+
+    fun readPageElements(id: String, pageId: String) = readElementsFile(File(dir(id), "pages/$pageId$OBJECTS"))
+
+    fun writePageElements(id: String, pageId: String, elements: List<Element>) =
+        writeElementsFile(File(dir(id), "pages/$pageId$OBJECTS"), elements)
+
+    /**
+     * Where each of [ids] (objects such as to-do ticks) is now: object id → page or tile key, from
+     * the saved files. Ids not found anywhere are left out.
+     */
+    fun findElements(id: String, ids: Set<String>): Map<String, String> {
+        if (ids.isEmpty()) return emptyMap()
+        val found = HashMap<String, String>()
+        for (folder in listOf("pages", "tiles")) {
+            for (f in File(dir(id), folder).listFiles().orEmpty()) {
+                if (!f.name.endsWith(OBJECTS)) continue
+                val text = runCatching { f.readText() }.getOrNull() ?: continue
+                if (ids.none { text.contains(it) }) continue
+                val key = f.name.removeSuffix(OBJECTS)
+                runCatching { ElementCodec.decode(text) }.getOrDefault(emptyList()).forEach { e -> if (e.id in ids) found[e.id] = key }
+            }
+        }
+        return found
+    }
+
+    /** The files holding objects (text boxes, pictures, badges…) of a notebook's pages or tiles. */
+    fun objectFiles(id: String): List<File> = listOf("pages", "tiles").flatMap { folder ->
+        File(dir(id), folder).listFiles().orEmpty().filter { it.name.endsWith(OBJECTS) }
+    }
+
+    /** Changes whenever the notebook's page list does. */
+    fun infoStamp(id: String): Long = docFile(id).let { it.lastModified() * 31 + it.length() }
+
+    /** Changes the objects of a page ([pageId]) or of canvas tile [tile] of a notebook that isn't open. */
+    fun editElements(id: String, pageId: String?, tile: String, edit: (List<Element>) -> List<Element>) {
+        val file = File(dir(id), if (pageId != null) "pages/$pageId$OBJECTS" else "tiles/$tile$OBJECTS")
+        file.parentFile?.mkdirs()
+        // A file that can't be read is left alone, so nothing on the page is lost.
+        val existing = if (file.exists()) ElementCodec.decode(file.readText()) else emptyList()
+        writeElementsFile(file, edit(existing))
+    }
+
+    /** The page id or tile key an [objectFiles] file belongs to. */
+    fun regionOf(file: File): String = file.name.removeSuffix(OBJECTS)
+
+    private fun readElementsFile(file: File): List<Element> =
+        if (file.exists()) runCatching { ElementCodec.decode(file.readText()) }.getOrDefault(emptyList()) else emptyList()
+
+    private fun writeElementsFile(file: File, elements: List<Element>) {
+        if (elements.isEmpty()) file.delete() else writeAtomically(file) { it.write(ElementCodec.encode(elements).toByteArray()) }
+    }
+
+    // ---- Assets (pictures, PDFs used by objects) ---------------------------------------------
+
+    fun assetsDir(id: String) = File(dir(id), "assets")
+
+    /**
+     * Copies a picture into the notebook. It's decoded once (which also applies the photo's
+     * rotation from its EXIF data), shrunk so the longest side is at most [MAX_IMAGE_PX], and saved
+     * as JPEG (photos) or PNG (pictures with transparency). Returns the file name and pixel size.
+     */
+    fun importImage(id: String, source: ImageDecoder.Source): ImportedImage {
+        val bitmap = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            val longest = maxOf(info.size.width, info.size.height)
+            if (longest > MAX_IMAGE_PX) {
+                val f = MAX_IMAGE_PX.toFloat() / longest
+                decoder.setTargetSize((info.size.width * f).toInt().coerceAtLeast(1), (info.size.height * f).toInt().coerceAtLeast(1))
+            }
+        }
+        val png = bitmap.hasAlpha()
+        val name = "${newId()}.${if (png) "png" else "jpg"}"
+        writeAtomically(File(assetsDir(id), name)) {
+            bitmap.compress(if (png) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 92, it)
+        }
+        return ImportedImage(name, bitmap.width, bitmap.height).also { bitmap.recycle() }
+    }
+
+    data class ImportedImage(val name: String, val widthPx: Int, val heightPx: Int)
+
+    fun readStrokes(id: String, pageId: String): List<Stroke> {
+        val file = pageFile(id, pageId)
+        if (!file.exists()) return emptyList()
+        return file.inputStream().buffered().use(StrokeCodec::read)
+    }
+
+    fun writeStrokes(id: String, pageId: String, strokes: List<Stroke>) {
+        writeAtomically(pageFile(id, pageId)) { StrokeCodec.write(strokes, it) }
+    }
+
+    fun writeThumbnail(id: String, bitmap: Bitmap) {
+        writeAtomically(thumbnailFile(id)) { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    fun deleteNotebook(id: String) {
+        dir(id).deleteRecursively()
+    }
+
+    private companion object {
+        const val OBJECTS = ".objects.json"
+        const val MAX_IMAGE_PX = 2400
+    }
+}
+
+/**
+ * Binary format of a page's strokes (`.ink` file):
+ *
+ * ```
+ * int   magic "TNPG"
+ * int   format version
+ * int   stroke count
+ * per stroke:
+ *   UTF   brush key ("pen", "highlighter")
+ *   int   colour (ARGB)
+ *   float size, float epsilon
+ *   int   byte length, then Ink's own compressed encoding of the pen samples
+ * ```
+ *
+ * The raw pen samples (position, pressure, tilt, timing) are saved, not a rendered image, so
+ * strokes look identical after loading and handwriting recognition can read them later.
+ */
+object StrokeCodec {
+    private const val MAGIC = 0x544E5047 // "TNPG"
+    private const val VERSION = 1
+
+    fun write(strokes: List<Stroke>, output: OutputStream) {
+        val out = DataOutputStream(output)
+        out.writeInt(MAGIC)
+        out.writeInt(VERSION)
+        out.writeInt(strokes.size)
+        val buffer = ByteArrayOutputStream()
+        for (stroke in strokes) {
+            val brush = stroke.brush
+            out.writeUTF(Brushes.keyOf(brush.family))
+            out.writeInt(brush.colorIntArgb)
+            out.writeFloat(brush.size)
+            out.writeFloat(brush.epsilon)
+            buffer.reset()
+            stroke.inputs.encode(buffer)
+            out.writeInt(buffer.size())
+            buffer.writeTo(out)
+        }
+        out.flush()
+    }
+
+    fun read(input: InputStream): List<Stroke> {
+        val data = DataInputStream(input)
+        require(data.readInt() == MAGIC) { "Not a Openink page file" }
+        val version = data.readInt()
+        require(version <= VERSION) { "Page enregistrée par une version plus récente ($version)" }
+        val count = data.readInt()
+        return List(count) {
+            val family = Brushes.familyOf(data.readUTF())
+            val color = data.readInt()
+            val size = data.readFloat()
+            val epsilon = data.readFloat()
+            val bytes = ByteArray(data.readInt()).also(data::readFully)
+            val inputs = StrokeInputBatch.decode(ByteArrayInputStream(bytes))
+            Stroke(Brush.createWithColorIntArgb(family, color, size, epsilon), inputs)
+        }
+    }
+}
+
+/** The PDF is password-protected; Android's PDF renderer can't open those. */
+class PdfPasswordException : Exception("PDF protégé par un mot de passe")
+
+/** None of the PDFs given to [NotebookStore.createFromPdfs] could be read: [failed] has each one's error, by index. */
+class PdfsUnreadableException(val failed: Map<Int, Exception>) : Exception("Aucun des PDF n'a pu être lu", failed.values.firstOrNull())
+
+/** A [PageStyle] as JSON (notebook.json, and the last layout chosen for new notebooks in settings). */
+object PageStyleJson {
+    fun templateOf(name: String) = PageTemplate.entries.firstOrNull { it.name == name } ?: PageTemplate.BLANK
+
+    /** Reads a style; fields missing in older files fall back to the original look. */
+    fun read(o: JSONObject) = PageStyle(
+        template = templateOf(o.optString("template")),
+        size = PaperSize.entries.firstOrNull { it.name == o.optString("size") } ?: PaperSize.A4,
+        paperArgb = if (o.has("paper")) o.optInt("paper") else 0xFFFFFFFF.toInt(),
+        density = o.optInt("density", 5).coerceIn(1, 10),
+        lineWidth = o.optInt("lineWidth", 3).coerceIn(1, 10),
+        landscape = o.optBoolean("landscape", false),
+        customWidth = o.optDouble("customWidth", 0.0).toFloat(),
+        customHeight = o.optDouble("customHeight", 0.0).toFloat(),
+    )
+
+    fun write(style: PageStyle, o: JSONObject): JSONObject = o
+        .put("template", style.template.name)
+        .put("size", style.size.name)
+        .put("paper", style.paperArgb)
+        .put("density", style.density)
+        .put("lineWidth", style.lineWidth)
+        .put("landscape", style.landscape)
+        .apply { if (style.hasCustomSize) put("customWidth", style.customWidth.toDouble()).put("customHeight", style.customHeight.toDouble()) }
+}

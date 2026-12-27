@@ -1,0 +1,410 @@
+package io.github.parthkinkar.openink.canvas
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.DashPathEffect
+import android.graphics.ImageDecoder
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.pdf.PdfRenderer
+import android.os.Handler
+import android.os.Looper
+import android.os.ParcelFileDescriptor
+import android.text.Layout
+import android.graphics.Typeface
+import android.text.StaticLayout
+import android.text.TextPaint
+import android.util.LruCache
+import io.github.parthkinkar.openink.model.Element
+import io.github.parthkinkar.openink.model.ImageElement
+import io.github.parthkinkar.openink.model.PdfPageElement
+import io.github.parthkinkar.openink.model.ShapeElement
+import io.github.parthkinkar.openink.model.ShapeKind
+import io.github.parthkinkar.openink.model.StickyElement
+import io.github.parthkinkar.openink.model.TextElement
+import java.io.File
+import java.util.concurrent.Executors
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+/** Where element painting gets pictures from. */
+fun interface AssetSource {
+    /** The decoded picture (or rendered PDF page), or null if it isn't available (yet). */
+    fun bitmap(asset: String, pdfPage: Int): Bitmap?
+}
+
+/**
+ * Decoded pictures for one notebook, kept in memory (up to [MAX_BYTES]). On screen, [bitmap]
+ * never blocks: a missing picture is decoded in the background and [onLoaded] fires when it's
+ * ready (the canvas then redraws). [blocking] is for background rendering (PDF, thumbnails).
+ */
+class AssetCache(val dir: File, private val onLoaded: () -> Unit = {}) : AssetSource {
+
+    private val cache = object : LruCache<String, Bitmap>(MAX_BYTES) {
+        override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
+    }
+    private val loading = mutableSetOf<String>()
+    private val main = Handler(Looper.getMainLooper())
+
+    override fun bitmap(asset: String, pdfPage: Int): Bitmap? {
+        val key = "$asset#$pdfPage"
+        cache.get(key)?.let { return it }
+        synchronized(loading) { if (!loading.add(key)) return null }
+        decoder.execute {
+            val bitmap = runCatching { decode(asset, pdfPage) }.getOrNull()
+            if (bitmap != null) cache.put(key, bitmap)
+            synchronized(loading) { loading.remove(key) }
+            main.post(onLoaded)
+        }
+        return null
+    }
+
+    /** Same pictures, but waits for decoding. Only call this off the main thread. */
+    val blocking = AssetSource { asset, page ->
+        val key = "$asset#$page"
+        cache.get(key) ?: runCatching { decode(asset, page) }.getOrNull()?.also { cache.put(key, it) }
+    }
+
+    private fun decode(asset: String, pdfPage: Int): Bitmap {
+        val file = File(dir, asset)
+        if (asset.endsWith(".pdf", ignoreCase = true)) {
+            ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
+                PdfRenderer(fd).use { pdf ->
+                    pdf.openPage(pdfPage).use { page ->
+                        // ~150 dpi: sharp on screen at normal zoom without using too much memory.
+                        val scale = 150f / 72f
+                        val bmp = Bitmap.createBitmap((page.width * scale).toInt(), (page.height * scale).toInt(), Bitmap.Config.ARGB_8888)
+                        bmp.eraseColor(android.graphics.Color.WHITE)
+                        page.render(bmp, null, Matrix().apply { setScale(scale, scale) }, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                        return bmp
+                    }
+                }
+            }
+        }
+        return ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, _, _ ->
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE // drawable into PDFs and bitmaps too
+        }
+    }
+
+    private companion object {
+        const val MAX_BYTES = 96 * 1024 * 1024
+        val decoder = Executors.newFixedThreadPool(2) { r -> Thread(r, "openink-assets") }
+    }
+}
+
+/** Draws elements. The canvas must already be in the element's region coordinates (points). */
+object ElementPainter {
+
+    private val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+    private val placeholderFill = Paint().apply { color = 0xFFE9ECEF.toInt() }
+    private val placeholderLine = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = 0xFFADB5BD.toInt()
+        strokeWidth = 1f
+    }
+
+    /** [hiddenWords]: character ranges of a text box drawn invisible (being erased). */
+    fun draw(canvas: Canvas, e: Element, assets: AssetSource?, hiddenWords: Collection<IntRange> = emptyList()) {
+        val save = canvas.save()
+        canvas.translate(e.cx, e.cy)
+        canvas.rotate(e.rotation)
+        val box = RectF(-e.width / 2, -e.height / 2, e.width / 2, e.height / 2)
+        when (e) {
+            is ImageElement -> drawImage(canvas, box, e, assets?.bitmap(e.asset, 0))
+            is PdfPageElement -> drawBitmapOrPlaceholder(canvas, box, assets?.bitmap(e.asset, e.pageIndex))
+            is TextElement -> drawText(canvas, box, e, hiddenWords)
+            is ShapeElement -> drawShape(canvas, box, e)
+            is StickyElement -> drawSticky(canvas, box, e)
+            is io.github.parthkinkar.openink.model.TableElement -> Tables.draw(canvas, box, e)
+            is io.github.parthkinkar.openink.model.TaskMarkElement -> TaskMarks.draw(canvas, e)
+            is io.github.parthkinkar.openink.model.LinkMarkElement -> LinkMarks.draw(canvas, e)
+        }
+        canvas.restoreToCount(save)
+    }
+
+    private fun drawBitmapOrPlaceholder(canvas: Canvas, box: RectF, bitmap: Bitmap?) {
+        if (bitmap != null && !bitmap.isRecycled) {
+            canvas.drawBitmap(bitmap, null, box, bitmapPaint)
+        } else {
+            canvas.drawRect(box, placeholderFill)
+            canvas.drawRect(box, placeholderLine)
+        }
+    }
+
+    private val imagePaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+
+    /** A picture: its cropped part, rounded corners, opacity, then the border on top. */
+    private fun drawImage(canvas: Canvas, box: RectF, e: ImageElement, bitmap: Bitmap?) {
+        val radius = e.cornerRadius.coerceIn(0f, 1f) * minOf(box.width(), box.height()) / 2
+        val save = canvas.save()
+        if (radius > 0f) canvas.clipPath(Path().apply { addRoundRect(box, radius, radius, Path.Direction.CW) })
+        if (bitmap != null && !bitmap.isRecycled) {
+            val src = android.graphics.Rect(
+                (e.cropLeft * bitmap.width).toInt(), (e.cropTop * bitmap.height).toInt(),
+                (e.cropRight * bitmap.width).toInt().coerceAtLeast(1), (e.cropBottom * bitmap.height).toInt().coerceAtLeast(1),
+            )
+            imagePaint.alpha = (e.opacity.coerceIn(0f, 1f) * 255).toInt()
+            canvas.drawBitmap(bitmap, src, box, imagePaint)
+        } else {
+            canvas.drawRect(box, placeholderFill)
+            canvas.drawRect(box, placeholderLine)
+        }
+        canvas.restoreToCount(save)
+        if (e.borderWidth > 0f) {
+            val half = e.borderWidth / 2
+            val inner = RectF(box.left + half, box.top + half, box.right - half, box.bottom - half)
+            val r = (radius - half).coerceAtLeast(0f)
+            canvas.drawRoundRect(inner, r, r, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = e.borderWidth
+                color = e.borderArgb
+            })
+        }
+    }
+
+    private fun drawText(canvas: Canvas, box: RectF, e: TextElement, hiddenWords: Collection<IntRange>) {
+        e.backgroundArgb?.let { canvas.drawRect(box, Paint().apply { color = it }) }
+        val layout = TextMeasure.layout(e, box.width(), hiddenWords)
+        canvas.save()
+        canvas.clipRect(box)
+        canvas.translate(box.left + TextMeasure.PAD, box.top + TextMeasure.PAD)
+        layout.draw(canvas)
+        canvas.restore()
+    }
+
+    private val stickyPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    /** A sticky note: soft shadow, the paper with its bottom-right corner folded up, then the text. */
+    private fun drawSticky(canvas: Canvas, box: RectF, e: StickyElement) {
+        val f = StickyMeasure.fold(e)
+        val paper = Path().apply {
+            moveTo(box.left, box.top); lineTo(box.right, box.top); lineTo(box.right, box.bottom - f)
+            lineTo(box.right - f, box.bottom); lineTo(box.left, box.bottom); close()
+        }
+        val unit = e.width / 100f
+        stickyPaint.style = Paint.Style.FILL
+        stickyPaint.color = e.fillArgb
+        stickyPaint.setShadowLayer(2.5f * unit, 0f, 1.2f * unit, 0x38000000)
+        canvas.drawPath(paper, stickyPaint)
+        stickyPaint.clearShadowLayer()
+        // The folded flap: a darker triangle lying on the paper.
+        val flap = Path().apply {
+            moveTo(box.right - f, box.bottom); lineTo(box.right, box.bottom - f); lineTo(box.right - f, box.bottom - f); close()
+        }
+        stickyPaint.color = darker(e.fillArgb, 0.82f)
+        canvas.drawPath(flap, stickyPaint)
+
+        val layout = StickyMeasure.layout(e)
+        val pad = StickyMeasure.pad(e)
+        val free = box.height() - 2 * pad - layout.height
+        val shift = when (e.valign) {
+            "CENTER" -> free / 2
+            "BOTTOM" -> free
+            else -> 0f
+        }.coerceAtLeast(0f)
+        canvas.save()
+        canvas.clipRect(box)
+        canvas.translate(box.left + pad, box.top + pad + shift)
+        layout.draw(canvas)
+        canvas.restore()
+    }
+
+    private fun darker(argb: Int, k: Float): Int {
+        val a = argb ushr 24
+        val r = ((argb shr 16 and 0xFF) * k).toInt()
+        val g = ((argb shr 8 and 0xFF) * k).toInt()
+        val b = ((argb and 0xFF) * k).toInt()
+        return (a shl 24) or (r shl 16) or (g shl 8) or b
+    }
+
+    private fun drawShape(canvas: Canvas, box: RectF, e: ShapeElement) {
+        val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            color = e.strokeArgb
+            strokeWidth = e.strokeWidth
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+            val w = e.strokeWidth
+            pathEffect = when (e.lineStyle) {
+                "DASHED" -> DashPathEffect(floatArrayOf(w * 3, w * 2.5f), 0f)
+                "LONG_DASH" -> DashPathEffect(floatArrayOf(w * 7, w * 3.5f), 0f)
+                "DOTTED" -> DashPathEffect(floatArrayOf(0.01f, w * 2.4f), 0f)
+                else -> null
+            }
+        }
+        val fill = e.fillArgb?.let { c -> Paint(Paint.ANTI_ALIAS_FLAG).apply { color = c } }
+        when (e.shape) {
+            ShapeKind.RECTANGLE -> {
+                fill?.let { canvas.drawRect(box, it) }
+                canvas.drawRect(box, stroke)
+            }
+            ShapeKind.ELLIPSE -> {
+                fill?.let { canvas.drawOval(box, it) }
+                canvas.drawOval(box, stroke)
+            }
+            ShapeKind.LINE -> canvas.drawLine(box.left, 0f, box.right, 0f, stroke)
+            ShapeKind.ARROW -> {
+                canvas.drawLine(box.left, 0f, box.right, 0f, stroke)
+                val head = (e.strokeWidth * 4).coerceAtLeast(6f)
+                val path = Path().apply {
+                    moveTo(box.right - head, -head * 0.6f)
+                    lineTo(box.right, 0f)
+                    lineTo(box.right - head, head * 0.6f)
+                }
+                canvas.drawPath(path, stroke.apply { pathEffect = null })
+            }
+        }
+    }
+}
+
+/** Geometry shared by selection, hit-testing and tile bookkeeping. */
+object ElementGeometry {
+
+    /** The 4 corners (x0,y0 … x3,y3) in document coordinates, given the region origin. */
+    fun corners(e: Element, originX: Float, originY: Float): FloatArray {
+        val rad = Math.toRadians(e.rotation.toDouble())
+        val c = cos(rad).toFloat()
+        val s = sin(rad).toFloat()
+        val hw = e.width / 2
+        val hh = e.height / 2
+        val out = FloatArray(8)
+        val xs = floatArrayOf(-hw, hw, hw, -hw)
+        val ys = floatArrayOf(-hh, -hh, hh, hh)
+        for (i in 0..3) {
+            out[i * 2] = e.cx + originX + xs[i] * c - ys[i] * s
+            out[i * 2 + 1] = e.cy + originY + xs[i] * s + ys[i] * c
+        }
+        return out
+    }
+
+    /** Axis-aligned bounds of the (possibly rotated) element, document coordinates. */
+    fun bounds(e: Element, originX: Float, originY: Float, out: RectF): RectF {
+        val p = corners(e, originX, originY)
+        out.set(p[0], p[1], p[0], p[1])
+        for (i in 1..3) out.union(p[i * 2], p[i * 2 + 1])
+        return out
+    }
+
+    /**
+     * Applies a move/uniform-scale/rotate [transform] (document → document) and re-expresses the
+     * result relative to a new region origin.
+     */
+    fun transformed(e: Element, fromX: Float, fromY: Float, transform: Matrix, toX: Float, toY: Float): Element {
+        val v = FloatArray(9).also(transform::getValues)
+        val scale = sqrt(v[Matrix.MSCALE_X] * v[Matrix.MSCALE_X] + v[Matrix.MSKEW_Y] * v[Matrix.MSKEW_Y])
+        val angle = Math.toDegrees(atan2(v[Matrix.MSKEW_Y], v[Matrix.MSCALE_X]).toDouble()).toFloat()
+        val center = floatArrayOf(e.cx + fromX, e.cy + fromY)
+        transform.mapPoints(center)
+        return e.placed(center[0] - toX, center[1] - toY, e.width * scale, e.height * scale, e.rotation + angle)
+    }
+}
+
+/** Fonts offered for text boxes (Android's built-in families, so nothing is downloaded). */
+enum class TextFont(val label: String, val family: String) {
+    SANS("Sans empattement", "sans-serif"),
+    SERIF("Avec empattement", "serif"),
+    MONO("Chasse fixe", "monospace"),
+    CONDENSED("Étroite", "sans-serif-condensed"),
+    HANDWRITING("Manuscrite", "casual"),
+    SCRIPT("Cursive", "cursive");
+
+    companion object {
+        fun of(name: String) = entries.firstOrNull { it.name == name } ?: SANS
+    }
+}
+
+/**
+ * Lays out and sizes text boxes. The on-page editor, drawing, PDF export and sizing all use this,
+ * so a box looks the same everywhere. All values in points.
+ */
+object TextMeasure {
+    /** Inner margin between a box's edge (and background) and its text. */
+    const val PAD = 4f
+    /** Width of a text box made with a tap (a drag sets the width). */
+    const val DEFAULT_WIDTH = 240f
+    const val MIN_WIDTH = 24f
+
+    fun typeface(e: TextElement): Typeface {
+        val style = when {
+            e.bold && e.italic -> Typeface.BOLD_ITALIC
+            e.bold -> Typeface.BOLD
+            e.italic -> Typeface.ITALIC
+            else -> Typeface.NORMAL
+        }
+        return Typeface.create(Typeface.create(TextFont.of(e.font).family, Typeface.NORMAL), style)
+    }
+
+    fun paint(e: TextElement) = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = e.colorArgb
+        textSize = e.fontSize
+        typeface = typeface(e)
+        isUnderlineText = e.underline
+        isStrikeThruText = e.strike
+    }
+
+    /** The right end of the words, measured from the box's left edge (a box is often wider than its text). */
+    fun textRight(e: TextElement): Float =
+        layout(e, e.width).let { l -> (0 until l.lineCount).maxOf { l.getLineRight(it) } + 2 * PAD }.coerceAtMost(e.width)
+
+    /**
+     * The text laid out for a box [boxWidth] wide (inside its margins). Empty text measures as one
+     * line. [hidden] character ranges are laid out but drawn invisible (words being erased).
+     */
+    fun layout(e: TextElement, boxWidth: Float, hidden: Collection<IntRange> = emptyList()): StaticLayout {
+        val done = io.github.parthkinkar.openink.tasks.Checklist.doneRanges(e.text)
+        val text: CharSequence = if (hidden.isEmpty() && done.isEmpty()) e.text.ifEmpty { " " } else android.text.SpannableString(e.text).apply {
+            // Ticked checklist lines: faded and struck through.
+            val faded = (e.colorArgb and 0xFFFFFF) or (((e.colorArgb ushr 24) * 0.45f).toInt() shl 24)
+            for (r in done) {
+                setSpan(android.text.style.ForegroundColorSpan(faded), r.first, r.last + 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                setSpan(android.text.style.StrikethroughSpan(), r.first, r.last + 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            for (r in hidden) if (r.last < length) setSpan(android.text.style.ForegroundColorSpan(android.graphics.Color.TRANSPARENT), r.first, r.last + 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        val inner = (boxWidth - 2 * PAD).toInt().coerceAtLeast(1)
+        return StaticLayout.Builder.obtain(text, 0, text.length, paint(e), inner)
+            .setAlignment(
+                when (e.align) {
+                    "CENTER" -> Layout.Alignment.ALIGN_CENTER
+                    "RIGHT" -> Layout.Alignment.ALIGN_OPPOSITE
+                    else -> Layout.Alignment.ALIGN_NORMAL
+                },
+            )
+            .setJustificationMode(if (e.align == "JUSTIFY") Layout.JUSTIFICATION_MODE_INTER_WORD else Layout.JUSTIFICATION_MODE_NONE)
+            .setIncludePad(false)
+            .build()
+    }
+
+    /** Height a box [width] wide needs for its text. */
+    fun height(e: TextElement, width: Float = e.width): Float = layout(e, width).height + 2 * PAD
+}
+
+/**
+ * Sizes and lays out sticky notes. Margin, fold and text all scale with the note's width, so a
+ * resized note looks the same, just bigger. All values in points.
+ */
+object StickyMeasure {
+    /** Side of a note placed with a tap (a drag sets its size). */
+    const val DEFAULT_SIZE = 180f
+    const val MIN_SIZE = 48f
+    const val DEFAULT_FONT_SIZE = 16
+
+    fun pad(e: StickyElement) = e.width * 0.075f
+    fun fold(e: StickyElement) = minOf(e.width, e.height) * 0.11f
+
+    /** The note's text as a text box (its style, no background), for layout. */
+    private fun asText(e: StickyElement) = TextElement(
+        e.id, 0f, 0f, e.width, 0f, 0f, e.text, e.fontSize, e.textArgb,
+        bold = e.bold, italic = e.italic, underline = e.underline, strike = e.strike, align = e.align,
+    )
+
+    fun layout(e: StickyElement): StaticLayout =
+        TextMeasure.layout(asText(e), e.width - 2 * pad(e) + 2 * TextMeasure.PAD)
+
+    /** Height the note needs: its own size, or taller when the text needs it. */
+    fun height(e: StickyElement): Float = maxOf(e.baseHeight, layout(e).height + 2 * pad(e))
+}

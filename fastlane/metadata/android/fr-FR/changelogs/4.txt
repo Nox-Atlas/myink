@@ -1,0 +1,1 @@
+Première version publique de MyInk : nouvelle icône et nouvelles couleurs, réglages de l'outil toujours visibles, haut de page dégagé sous la barre d'outils.

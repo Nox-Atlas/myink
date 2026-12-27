@@ -1,0 +1,1 @@
+First public version of MyInk: new icon and colours, tool settings always in view, top of the page no longer hidden by the toolbar.
