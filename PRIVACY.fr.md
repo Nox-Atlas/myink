@@ -56,4 +56,4 @@ Désinstaller MyInk efface tout ce qui est sur l'appareil.
 
 ## Contact
 
-https://github.com/zbenali/myink/issues
+https://github.com/nox-atlas/myink/issues

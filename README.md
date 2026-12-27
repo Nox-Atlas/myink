@@ -23,8 +23,8 @@ A note-taking app for Android tablets with a stylus: pressure-sensitive ink, PDF
 Android 10 or later, ARM tablet.
 
 - **With F-Droid** (offers updates automatically): add this repository, shared with Séance and Nexora:
-  `https://zbenali.github.io/seance/fdroid/repo?fingerprint=9A15E0437E1156695D478CC96E68B553828CAB6632FB873A2C129A531F002107`
-- **Manually**: download the APK from the [latest release](https://github.com/zbenali/myink/releases/latest).
+  `https://nox-atlas.github.io/seance/fdroid/repo?fingerprint=9A15E0437E1156695D478CC96E68B553828CAB6632FB873A2C129A531F002107`
+- **Manually**: download the APK from the [latest release](https://github.com/nox-atlas/myink/releases/latest).
 
 Always install over the current version: uninstalling deletes the notes on the tablet.
 

@@ -23,8 +23,8 @@ Une appli de prise de notes pour tablettes Android avec stylet : encre sensible 
 Android 10 ou plus récent, tablette ARM.
 
 - **Avec F-Droid** (propose les mises à jour automatiquement) : ajoute ce dépôt, partagé avec Séance et Nexora :
-  `https://zbenali.github.io/seance/fdroid/repo?fingerprint=9A15E0437E1156695D478CC96E68B553828CAB6632FB873A2C129A531F002107`
-- **Manuellement** : télécharge l'APK de la [dernière version](https://github.com/zbenali/myink/releases/latest).
+  `https://nox-atlas.github.io/seance/fdroid/repo?fingerprint=9A15E0437E1156695D478CC96E68B553828CAB6632FB873A2C129A531F002107`
+- **Manuellement** : télécharge l'APK de la [dernière version](https://github.com/nox-atlas/myink/releases/latest).
 
 Installe toujours par-dessus la version actuelle : désinstaller efface les notes de la tablette.
 

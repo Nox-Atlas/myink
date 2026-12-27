@@ -140,4 +140,4 @@ Uninstalling MyInk deletes everything it stored on the device.
 
 ## Contact
 
-Questions: open an issue at https://github.com/zbenali/myink/issues
+Questions: open an issue at https://github.com/nox-atlas/myink/issues

@@ -54,7 +54,7 @@ fun SettingsGearIcon() {
 }
 
 /** Where MyInk's own code lives. */
-const val SOURCE_URL = "https://github.com/zbenali/myink"
+const val SOURCE_URL = "https://github.com/nox-atlas/myink"
 
 /** A row that opens [url] in the browser. */
 @Composable
